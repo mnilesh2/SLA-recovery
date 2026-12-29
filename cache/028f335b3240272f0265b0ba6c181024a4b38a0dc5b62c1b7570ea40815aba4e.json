@@ -1,0 +1,11 @@
+{
+  "content": "{\n    \"sla_rules\": [\n        {\n            \"rule_id\": \"RULE_001\",\n            \"metric\": \"AvailabilityImpactPercentage\",\n            \"threshold\": 99.0,\n            \"threshold_operator\": \"<\",\n            \"penalty_amount\": 500,\n            \"penalty_type\": \"monetary\",\n            \"penalty_percentage\": 5,\n            \"description\": \"5% penalty per month if availability impact falls below 99%\",\n            \"applicable_period\": \"monthly\"\n        }\n    ],\n    \"violation_conditions\": [\n        {\n            \"metric\": \"InitialResponseTimeMinutes\",\n            \"condition\": \"InitialResponseTimeMinutes > RTOSLAMinutes\",\n            \"penalty_rule\": \"2% credit per incident when initial response time exceeds RTOSLA minutes\"\n        }\n    ],\n    \"sql_query\": \"SELECT DetectedAt, CASE WHEN AvailabilityImpactPercentage < 99 THEN 500 ELSE 0 END as penalty_monetary FROM incidents_database_service ORDER BY DetectedAt\",\n    \"data_fields_required\": [\"DetectedAt\", \"AvailabilityImpactPercentage\", \"InitialResponseTimeMinutes\", \"RTOSLAMinutes\"],\n    \"monthly_service_fee\": 10000,\n    \"max_monthly_penalty_percentage\": 30\n}",
+  "thinking": "",
+  "usage": {
+    "input_tokens": 1374,
+    "output_tokens": 254
+  },
+  "model": "openai/gpt-4-turbo",
+  "cached": false,
+  "timestamp": "2026-09-01T13:27:01.141825"
+}
