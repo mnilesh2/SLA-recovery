@@ -45,3 +45,16 @@ def get_db():
 
 def init_db():
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns():
+    """create_all does not add columns to existing tables; add the newer ones in place."""
+    from sqlalchemy import inspect, text
+    inspector = inspect(engine)
+    if "calculations" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("calculations")}
+    if "plain_summary" not in existing:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE calculations ADD COLUMN plain_summary JSON"))

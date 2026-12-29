@@ -70,6 +70,7 @@ class Calculation(Base):
     validation_status = Column(String, default="pending")  # pending, passed, failed
     validation_errors = Column(Text, nullable=True)
     raw_result_rows = Column(JSON)  # query execution result
+    plain_summary = Column(JSON, nullable=True)  # plain-language benchmark/actual/deduction summary
     created_at = Column(DateTime, default=datetime.utcnow)
 
     query = relationship("Query", back_populates="calculation")

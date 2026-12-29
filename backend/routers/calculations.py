@@ -40,6 +40,24 @@ def get_calculation(
     }
 
 
+@router.get("/{calculation_id}/summary")
+def get_calculation_summary(
+    calculation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Plain-language benchmark / what happened / deduction summary for the dashboard."""
+    from backend.services.summary_explainer import get_or_create_summary
+
+    calculation = db.query(Calculation).filter(Calculation.id == calculation_id).first()
+    if not calculation:
+        raise HTTPException(status_code=404, detail="Calculation not found")
+    if calculation.validation_status != "passed" or not calculation.query:
+        raise HTTPException(status_code=400, detail="Summary is only available for passed calculations")
+
+    return get_or_create_summary(calculation, db)
+
+
 @router.post("/{query_id}/validate")
 def validate_calculation(
     query_id: int,

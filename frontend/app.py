@@ -94,7 +94,7 @@ def login_page():
             username = st.text_input("Username", placeholder="admin")
             password = st.text_input("Password", type="password", placeholder="admin123")
 
-            if st.button("Login", type="primary", use_container_width=True):
+            if st.button("Login", type="primary", width="stretch"):
                 response = api_call("POST", "/api/auth/login", {
                     "username": username,
                     "password": password
@@ -154,7 +154,7 @@ def step_upload():
                 custom_prompt = None
                 st.info("📝 Using default SLA parsing prompt")
 
-    if st.button("Upload & Parse", type="primary", use_container_width=True, key="upload_btn"):
+    if st.button("Upload & Parse", type="primary", width="stretch", key="upload_btn"):
         if not sla_doc or not data_csv:
             st.error("❌ Please upload both documents")
             return
@@ -220,7 +220,7 @@ def step_validate():
 
     col1, col2, col3 = st.columns(3)
     with col1:
-        if st.button("✅ Confirm & Validate", type="primary", use_container_width=True):
+        if st.button("✅ Confirm & Validate", type="primary", width="stretch"):
             with st.spinner("Validating query..."):
                 response = api_call("POST", f"/api/calculations/{st.session_state.query_id}/validate", {})
 
@@ -243,9 +243,45 @@ def step_validate():
                     st.markdown("- The SQL above shows what columns it's trying to use")
 
     with col2:
-        if st.button("← Back to Upload", use_container_width=True):
+        if st.button("← Back to Upload", width="stretch"):
             reset_wizard()
             st.rerun()
+
+def render_plain_summary(summary):
+    """Clear panel: benchmark vs. what happened vs. deduction, in plain words."""
+    if not summary:
+        return
+    if summary.get("error"):
+        st.warning(f"⚠️ The plain-language summary could not be generated: {summary['error']}")
+        return
+
+    total = str(summary.get("total_deduction") or "None").strip()
+    no_deduction = total.lower() in ("", "none", "0", "0.0", "0.00")
+
+    with st.container(border=True):
+        st.markdown("#### 🧾 Audit Summary")
+        headline = summary.get("headline", "")
+        if no_deduction:
+            st.success(headline or "No deduction applies. The SLA was met.")
+        else:
+            st.error(headline or f"Deduction applies: {total}")
+
+        st.metric("Total deduction", total)
+
+        items = summary.get("items") or []
+        if items:
+            st.table([
+                {
+                    "Period": item.get("period", ""),
+                    "Benchmark (SLA target)": item.get("benchmark", ""),
+                    "What actually happened": item.get("what_happened", ""),
+                    "Deduction": item.get("deduction", ""),
+                }
+                for item in items
+            ])
+
+        if summary.get("notes"):
+            st.caption(f"Notes: {summary['notes']}")
 
 def step_review():
     st.markdown("### 📊 Step 3: Cost Review & Approval")
@@ -265,6 +301,28 @@ def step_review():
         return
 
     calc = response.json()
+
+    decision_response = api_call("GET", f"/api/approvals/{st.session_state.calculation_id}", None)
+    decision = decision_response.json() if decision_response and decision_response.status_code == 200 else {"status": "pending"}
+    status_labels = {
+        "pending": "⏳ Pending review",
+        "on_hold": "⏸ On hold (review later)",
+        "approved": "✅ Approved",
+        "rejected": "❌ Rejected",
+    }
+    banner = f"**Decision status:** {status_labels.get(decision['status'], decision['status'])}"
+    if decision.get("decided_by"):
+        banner += f" · by {decision['decided_by']}"
+    if decision.get("comment"):
+        banner += f"  \n**Comment:** {decision['comment']}"
+    st.info(banner)
+
+    with st.spinner("Preparing the audit summary..."):
+        summary_response = api_call("GET", f"/api/calculations/{st.session_state.calculation_id}/summary", None)
+    if summary_response and summary_response.status_code == 200:
+        render_plain_summary(summary_response.json())
+    elif summary_response is not None:
+        st.warning(f"⚠️ Summary not available: {summary_response.text}")
 
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -323,7 +381,7 @@ def step_review():
                 height=350,
                 showlegend=False
             )
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
     st.divider()
 
@@ -339,9 +397,20 @@ def step_review():
                 st.write("**Status:**")
                 status = st.radio("Select", ["approved", "rejected"], label_visibility="collapsed")
 
-            col1, col2 = st.columns(2)
+            col1, col2, col3 = st.columns(3)
+            with col3:
+                if st.button("⏸ Review later", width="stretch"):
+                    response = api_call("POST", f"/api/approvals/{st.session_state.calculation_id}/approve", {
+                        "status": "on_hold",
+                        "comment": comment
+                    })
+                    if response and response.status_code == 200:
+                        st.success("⏸ Saved as on hold. Open the Review Queue to decide later.")
+                    else:
+                        st.error(f"❌ Could not save: {response.text if response else 'Unknown error'}")
+
             with col1:
-                if st.button("✅ Approve", type="primary", use_container_width=True):
+                if st.button("✅ Approve", type="primary", width="stretch"):
                     response = api_call("POST", f"/api/approvals/{st.session_state.calculation_id}/approve", {
                         "status": "approved",
                         "comment": comment
@@ -358,7 +427,7 @@ def step_review():
                         st.error(f"❌ Approval failed: {response.text if response else 'Unknown error'}")
 
             with col2:
-                if st.button("❌ Reject", use_container_width=True):
+                if st.button("❌ Reject", width="stretch"):
                     response = api_call("POST", f"/api/approvals/{st.session_state.calculation_id}/approve", {
                         "status": "rejected",
                         "comment": comment
@@ -386,6 +455,7 @@ def step_proof():
         return
 
     proof_data = st.session_state.proof_data if isinstance(st.session_state.proof_data, dict) else json.loads(st.session_state.proof_data)
+    render_plain_summary(proof_data.get("plain_summary"))
 
     col1, col2 = st.columns([2, 1])
 
@@ -405,7 +475,7 @@ def step_proof():
                 data=proof_json,
                 file_name=f"proof_{st.session_state.calculation_id}.json",
                 mime="application/json",
-                use_container_width=True
+                width="stretch"
             )
 
     with st.expander("📄 View Full Proof"):
@@ -413,9 +483,61 @@ def step_proof():
 
     st.divider()
 
-    if st.button("🔄 Start New Submission", type="primary", use_container_width=True):
+    if st.button("🔄 Start New Submission", type="primary", width="stretch"):
         reset_wizard()
         st.rerun()
+
+def step_queue():
+    st.markdown("### 📋 Review Queue")
+    st.markdown("Validated calculations waiting for a decision, put on hold for later review, or already decided.")
+
+    response = api_call("GET", "/api/approvals/queue", None)
+    if not response or response.status_code != 200:
+        st.error("❌ Failed to load the review queue")
+        return
+
+    items = response.json()
+    if not items:
+        st.info("No validated calculations yet. Upload and validate a document first.")
+        return
+
+    labels = {
+        "pending": "⏳ Pending",
+        "on_hold": "⏸ On hold",
+        "approved": "✅ Approved",
+        "rejected": "❌ Rejected",
+    }
+    view = st.radio("Show", ["Open (pending + on hold)", "All"], horizontal=True)
+    shown = [i for i in items if view == "All" or i["status"] in ("pending", "on_hold")]
+    if not shown:
+        st.info("Nothing open in the queue.")
+        return
+
+    for item in shown:
+        with st.container(border=True):
+            col1, col2, col3 = st.columns([3, 2, 1])
+            with col1:
+                st.markdown(f"**{item['document_name']}** · calculation #{item['calculation_id']}")
+                st.caption(f"Created {item['created_at']}")
+                if item.get("comment"):
+                    st.caption(f"Comment: {item['comment']}")
+            with col2:
+                st.markdown(labels.get(item["status"], item["status"]))
+                if item.get("decided_by"):
+                    st.caption(f"by {item['decided_by']}")
+            with col3:
+                if st.button("Open", key=f"open_{item['calculation_id']}", width="stretch"):
+                    st.session_state.calculation_id = item["calculation_id"]
+                    if item["status"] == "approved":
+                        proof_response = api_call("GET", f"/api/proofs/by-calculation/{item['calculation_id']}", None)
+                        if proof_response and proof_response.status_code == 200:
+                            st.session_state.proof_data = proof_response.json().get("proof_data")
+                            st.session_state.step = "proof"
+                            st.rerun()
+                        st.error("❌ Could not load the proof for this calculation")
+                    else:
+                        st.session_state.step = "review"
+                        st.rerun()
 
 def main():
     init_session_state()
@@ -434,7 +556,7 @@ def main():
             st.markdown("### Progress")
             steps = ["Upload", "Validate", "Review", "Proof"]
             step_map = {"upload": 0, "validate": 1, "review": 2, "proof": 3}
-            current_step_index = step_map.get(st.session_state.step, 0)
+            current_step_index = step_map.get(st.session_state.step, -1)
 
             for i, step in enumerate(steps):
                 if i < current_step_index:
@@ -446,14 +568,18 @@ def main():
 
             st.divider()
 
+            if st.button("📋 Review Queue", width="stretch"):
+                st.session_state.step = "queue"
+                st.rerun()
+
             col1, col2 = st.columns(2)
             with col1:
-                if st.button("🔄 New", use_container_width=True):
+                if st.button("🔄 New", width="stretch"):
                     reset_wizard()
                     st.rerun()
 
             with col2:
-                if st.button("🚪 Logout", use_container_width=True):
+                if st.button("🚪 Logout", width="stretch"):
                     st.session_state.token = None
                     st.session_state.user = None
                     st.session_state.role = None
@@ -468,6 +594,8 @@ def main():
             step_review()
         elif st.session_state.step == "proof":
             step_proof()
+        elif st.session_state.step == "queue":
+            step_queue()
 
 if __name__ == "__main__":
     st.set_page_config(
